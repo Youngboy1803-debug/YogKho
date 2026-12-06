@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YOG Kho</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#2a2622;--mute:#7a7268;--line:#e4ded4;--acc:#b07a1e;--acc2:#2e7d4f;--warn:#b3412e}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1916;--card:#25221e;--ink:#eee8de;--mute:#a59c8f;--line:#3a352f;--acc:#e0a845;--acc2:#6fc18f;--warn:#e07a66}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2}
+h1{margin:0 0 10px;font-size:20px}
+h1 span{color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input{flex:1;min-width:140px}
+button{background:var(--acc);color:#fff;border:0;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+main{padding:16px;max-width:900px;margin:0 auto}
+.msg{color:var(--mute);font-size:13px;margin-top:6px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}
+.tab{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px}
+.tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.it{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.nm{font-weight:600}
+.qty{font-variant-numeric:tabular-nums;font-weight:700;color:var(--acc)}
+.sub{color:var(--mute);font-size:13px;margin-top:2px}
+.tiers{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.t{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.who{font-size:12px;color:var(--acc2);font-weight:600}
+.empty{color:var(--mute);text-align:center;padding:30px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>YOG <span>Kho nguyên liệu</span></h1>
+  <div class="row">
+    <input id="topic" placeholder="Kênh app (giống trong game)" autocomplete="off">
+    <button id="load">Tải</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input id="q" placeholder="Tìm nguyên liệu (không cần dấu)… tìm ở mọi nhân vật" autocomplete="off">
+    <select id="filter"><option value="all">Tất cả đồ</option><option value="mat">Chỉ nguyên liệu</option></select>
+  </div>
+  <div class="msg" id="msg">Nhập tên kênh rồi bấm Tải.</div>
+</header>
+<main>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+let data = store.get('yogkho.data', {});          // acc -> {time, lines:[...]}
+let cur = store.get('yogkho.cur', '');
+$('topic').value = store.get('yogkho.topic', '');
+$('filter').value = store.get('yogkho.filter', 'all');
+
+const plain = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const when = t => { const d = new Date(t); return d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }); };
+
+async function load() {
+  const topic = $('topic').value.trim().replace(/[^A-Za-z0-9_-]/g, '');
+  if (!topic) { $('msg').textContent = 'Hãy nhập tên kênh (giống ô "Kênh app" trong game).'; return; }
+  store.set('yogkho.topic', topic);
+  $('msg').textContent = 'Đang tải…';
+  try {
+    const r = await fetch('https://ntfy.sh/' + encodeURIComponent(topic) + '/json?poll=1&since=12h');
+    if (!r.ok) throw new Error('mã ' + r.status);
+    const txt = await r.text();
+    const parts = {};                               // acc|id -> {total, got:{n:text}}
+    for (const ln of txt.split('\n')) {
+      if (!ln.trim()) continue;
+      let m; try { m = JSON.parse(ln); } catch (e) { continue; }
+      if (m.event !== 'message' || m.title !== 'YOGKHO' || !m.message) continue;
+      const nl = m.message.indexOf('\n');
+      const head = (nl < 0 ? m.message : m.message.slice(0, nl)).split('|');
+      if (head[0] !== 'YOGKHO1' || head.length < 5) continue;
+      const acc = head[1], id = +head[2], n = +head[3], total = +head[4];
+      const k = acc + '|' + id;
+      (parts[k] = parts[k] || { acc, id, total, got: {} }).got[n] = nl < 0 ? '' : m.message.slice(nl + 1);
+    }
+    let fresh = 0;
+    for (const p of Object.values(parts)) {
+      if (Object.keys(p.got).length < p.total) continue;      // not all parts arrived
+      if (data[p.acc] && data[p.acc].time >= p.id) continue;
+      let lines = [];
+      for (let i = 1; i <= p.total; i++) lines = lines.concat(p.got[i].split('\n').filter(Boolean));
+      data[p.acc] = { time: p.id, lines };
+      fresh++;
+    }
+    store.set('yogkho.data', data);
+    const n = Object.keys(data).length;
+    $('msg').textContent = n ? `Có ${n} nhân vật` + (fresh ? ` (vừa cập nhật ${fresh})` : '') + '. Dữ liệu là lần cuối mỗi nhân vật vào game.'
+                             : 'Chưa có dữ liệu trong 12 giờ qua. Hãy vào game với nhân vật đó (hoặc bấm "Gửi lên app ngay").';
+  } catch (e) {
+    $('msg').textContent = 'Không tải được (' + e.message + '). Kiểm tra mạng và tên kênh.';
+  }
+  render();
+}
+
+function rows(acc, find, onlyMat) {
+  const by = new Map();
+  for (const ln of data[acc].lines) {
+    const f = ln.split('|'); if (f.length < 6) continue;
+    const where = f[0], cat = +f[1], tier = +f[2], medal = f[3] === '1', n = +f[4], name = f.slice(5).join('/');
+    if (onlyMat && !medal && cat !== 7) continue;
+    if (find && !plain(name).includes(find)) continue;
+    const base = medal ? name.replace(/\s*c[aấ]p\s*\d+\s*$/i, '') : name;
+    const key = plain(base);
+    let r = by.get(key);
+    if (!r) { r = { name: base, medal, tiers: [0, 0, 0, 0], bag: 0, chest: 0 }; by.set(key, r); }
+    if (medal && tier >= 1 && tier <= 3) r.tiers[tier] += n;
+    if (where === 'R') r.chest += n; else r.bag += n;
+  }
+  return [...by.values()].sort((a, b) => (b.bag + b.chest) - (a.bag + a.chest));
+}
+
+function card(r, who) {
+  const tot = r.bag + r.chest;
+  let html = `<div class="card">${who ? `<div class="who">${esc(who)}</div>` : ''}<div class="it"><div class="nm">${esc(r.name)}</div><div class="qty">${tot}</div></div>`;
+  if (r.medal) {
+    const [, c1, c2, c3] = r.tiers;
+    const up2 = Math.floor(c1 / 5), all3 = c3 + Math.floor((c2 + up2) / 5);
+    html += `<div class="tiers"><span class="t">Cấp 1: ${c1}</span><span class="t">Cấp 2: ${c2}</span><span class="t">Cấp 3: ${c3}</span></div>`
+          + `<div class="sub">Quy ra cấp 1: ${c1 + c2 * 5 + c3 * 25} · hợp hết lên cấp 3: ${all3}</div>`;
+  }
+  html += `<div class="sub">Hành trang ${r.bag} · Rương ${r.chest}</div></div>`;
+  return html;
+}
+
+function render() {
+  const accs = Object.keys(data).sort((a, b) => data[b].time - data[a].time);
+  if (!data[cur]) cur = accs[0] || '';
+  store.set('yogkho.cur', cur);
+  const find = plain($('q').value);
+  const onlyMat = $('filter').value === 'mat';
+  store.set('yogkho.filter', $('filter').value);
+  $('tabs').innerHTML = find ? '' : accs.map(a => `<span class="tab${a === cur ? ' on' : ''}" data-a="${esc(a)}">${esc(a)} · ${when(data[a].time)}</span>`).join('');
+  let html = '';
+  if (find) {
+    for (const a of accs) for (const r of rows(a, find, false)) html += card(r, a);
+    if (!html) html = `<div class="empty">Không thấy "${esc($('q').value)}" ở ${accs.length} nhân vật.</div>`;
+  } else if (cur) {
+    const rs = rows(cur, '', onlyMat);
+    html = rs.map(r => card(r)).join('') || '<div class="empty">Trống.</div>';
+  } else {
+    html = '<div class="empty">Chưa có nhân vật nào.</div>';
+  }
+  $('list').innerHTML = html;
+}
+
+$('tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { cur = t.dataset.a; render(); } });
+$('load').addEventListener('click', load);
+$('q').addEventListener('input', render);
+$('filter').addEventListener('change', render);
+$('topic').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+render();
+if ($('topic').value) load();
+setInterval(() => { if ($('topic').value) load(); }, 120000);
+</script>
+</body>
+</html>
