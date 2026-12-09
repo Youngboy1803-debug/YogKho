@@ -31,6 +31,11 @@ main{padding:16px;max-width:900px;margin:0 auto}
 .t{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);font-variant-numeric:tabular-nums}
 .who{font-size:12px;color:var(--acc2);font-weight:600}
 .empty{color:var(--mute);text-align:center;padding:30px 0}
+.tab.max{border-color:var(--acc2);color:var(--acc2);font-weight:600}
+.tab.max.on{background:var(--acc2);border-color:var(--acc2);color:#fff}
+.grp{font-weight:700;margin:14px 0 6px}
+.price{font-variant-numeric:tabular-nums;font-weight:700;color:var(--acc2)}
+.best{font-size:11px;font-weight:700;color:#fff;background:var(--acc2);border-radius:6px;padding:1px 6px;margin-left:6px}
 </style>
 </head>
 <body>
@@ -55,6 +60,9 @@ const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let data = store.get('yogkho.data', {});          // acc -> {time, lines:[...]}
+let maxFound = store.get('yogkho.max', {});       // ntfy message id -> {t, name, plus, price, seller, zone, x, y}
+let maxDone = store.get('yogkho.maxDone', null);  // {t, zones, shops, n}
+const MAXTAB = '\u0001max';
 let cur = store.get('yogkho.cur', '');
 $('topic').value = store.get('yogkho.topic', '');
 $('filter').value = store.get('yogkho.filter', 'all');
@@ -76,6 +84,7 @@ async function load() {
     for (const ln of txt.split('\n')) {
       if (!ln.trim()) continue;
       let m; try { m = JSON.parse(ln); } catch (e) { continue; }
+      if (m.event === 'message' && m.title === 'YOGMAX' && m.message) { readMax(m); continue; }
       if (m.event !== 'message' || m.title !== 'YOGKHO' || !m.message) continue;
       const nl = m.message.indexOf('\n');
       const head = (nl < 0 ? m.message : m.message.slice(0, nl)).split('|');
@@ -94,13 +103,53 @@ async function load() {
       fresh++;
     }
     store.set('yogkho.data', data);
+    store.set('yogkho.max', maxFound);
+    store.set('yogkho.maxDone', maxDone);
     const n = Object.keys(data).length;
-    $('msg').textContent = n ? `Có ${n} nhân vật` + (fresh ? ` (vừa cập nhật ${fresh})` : '') + '. Dữ liệu là lần cuối mỗi nhân vật vào game.'
+    const nm = Object.keys(maxFound).length;
+    $('msg').textContent = (n || nm) ? `Có ${n} nhân vật` + (nm ? `, ${nm} món đồ max` : '') + (fresh ? ` (vừa cập nhật ${fresh})` : '') + '. Dữ liệu là lần cuối mỗi nhân vật vào game.'
                              : 'Chưa có dữ liệu trong 12 giờ qua. Hãy vào game với nhân vật đó (hoặc bấm "Gửi lên app ngay").';
   } catch (e) {
     $('msg').textContent = 'Không tải được (' + e.message + '). Kiểm tra mạng và tên kênh.';
   }
   render();
+}
+
+// "Tìm đồ max" messages from the game: "YOGMAX1|F|name|plus|price|seller|zone|x|y" or "YOGMAX1|D|zones|shops|n"
+function readMax(m) {
+  const first = m.message.split('\n')[0].split('|');
+  if (first[0] !== 'YOGMAX1') return;
+  if (first[1] === 'F' && first.length >= 9) {
+    maxFound[m.id] = { t: m.time * 1000, name: first[2], plus: +first[3], price: +first[4], seller: first[5], zone: first[6], x: first[7], y: first[8] };
+  } else if (first[1] === 'D' && (!maxDone || maxDone.t < m.time * 1000)) {
+    maxDone = { t: m.time * 1000, zones: +first[2], shops: +first[3], n: +first[4] };
+  }
+}
+
+const baseName = n => n.replace(/\[[^\]]*\]/g, '').replace(/\s*\+\d+\s*$/, '').replace(/\s+/g, ' ').trim();
+const money = v => v.toLocaleString('vi-VN');
+
+function maxView() {
+  const all = Object.values(maxFound);
+  if (!all.length) return '<div class="empty">Chưa có món max nào.<br>Trong game: Menu YOG › Chợ › Tìm đồ max.</div>';
+  const groups = new Map();
+  for (const f of all) {
+    const k = plain(baseName(f.name));
+    if (!groups.has(k)) groups.set(k, { name: baseName(f.name), list: [] });
+    groups.get(k).list.push(f);
+  }
+  let html = maxDone ? `<div class="sub">Lần tìm gần nhất xong lúc ${when(maxDone.t)}: ${maxDone.zones} khu, ${maxDone.shops} gian, thấy ${maxDone.n} món.</div>` : '';
+  for (const g of [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'))) {
+    g.list.sort((a, b) => a.price - b.price);
+    html += `<div class="grp">${esc(g.name)} (${g.list.length})</div>`;
+    g.list.forEach((f, i) => {
+      html += `<div class="card"><div class="it"><div class="nm">${esc(f.name)}${i === 0 ? '<span class="best">rẻ nhất</span>' : ''}</div>`
+            + `<div class="price">${money(f.price)}</div></div>`
+            + `<div class="sub">+${f.plus} · Người bán: <b>${esc(f.seller)}</b> · Khu ${esc(f.zone)} · toạ độ (${esc(f.x)}, ${esc(f.y)})</div>`
+            + `<div class="sub">Thấy lúc ${when(f.t)}</div></div>`;
+    });
+  }
+  return html + '<div class="row" style="margin-top:12px"><button class="ghost" id="clearMax">Xoá danh sách đồ max</button></div>';
 }
 
 function rows(acc, find, onlyMat) {
@@ -135,16 +184,20 @@ function card(r, who) {
 
 function render() {
   const accs = Object.keys(data).sort((a, b) => data[b].time - data[a].time);
-  if (!data[cur]) cur = accs[0] || '';
+  const nMax = Object.keys(maxFound).length;
+  if (cur !== MAXTAB && !data[cur]) cur = accs[0] || (nMax ? MAXTAB : '');
   store.set('yogkho.cur', cur);
   const find = plain($('q').value);
   const onlyMat = $('filter').value === 'mat';
   store.set('yogkho.filter', $('filter').value);
-  $('tabs').innerHTML = find ? '' : accs.map(a => `<span class="tab${a === cur ? ' on' : ''}" data-a="${esc(a)}">${esc(a)} · ${when(data[a].time)}</span>`).join('');
+  $('tabs').innerHTML = find ? '' : `<span class="tab max${cur === MAXTAB ? ' on' : ''}" data-a="${MAXTAB}">Đồ max (${nMax})</span>`
+      + accs.map(a => `<span class="tab${a === cur ? ' on' : ''}" data-a="${esc(a)}">${esc(a)} · ${when(data[a].time)}</span>`).join('');
   let html = '';
   if (find) {
     for (const a of accs) for (const r of rows(a, find, false)) html += card(r, a);
     if (!html) html = `<div class="empty">Không thấy "${esc($('q').value)}" ở ${accs.length} nhân vật.</div>`;
+  } else if (cur === MAXTAB) {
+    html = maxView();
   } else if (cur) {
     const rs = rows(cur, '', onlyMat);
     html = rs.map(r => card(r)).join('') || '<div class="empty">Trống.</div>';
@@ -155,6 +208,9 @@ function render() {
 }
 
 $('tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { cur = t.dataset.a; render(); } });
+$('list').addEventListener('click', e => {
+  if (e.target.id === 'clearMax' && confirm('Xoá hết danh sách đồ max trên máy này?')) { maxFound = {}; maxDone = null; store.set('yogkho.max', maxFound); store.set('yogkho.maxDone', null); render(); }
+});
 $('load').addEventListener('click', load);
 $('q').addEventListener('input', render);
 $('filter').addEventListener('change', render);
