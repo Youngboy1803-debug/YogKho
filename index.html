@@ -77,7 +77,9 @@ async function load() {
   store.set('yogkho.topic', topic);
   $('msg').textContent = 'Đang tải…';
   try {
-    const r = await fetch('https://ntfy.sh/' + encodeURIComponent(topic) + '/json?poll=1&since=12h');
+    const base = topic.replace(/-data$/, '');
+    // game data now goes to "<kênh>-data" (the ntfy app only follows "<kênh>"); read both
+    const r = await fetch('https://ntfy.sh/' + encodeURIComponent(base) + ',' + encodeURIComponent(base + '-data') + '/json?poll=1&since=12h');
     if (!r.ok) throw new Error('mã ' + r.status);
     const txt = await r.text();
     const parts = {};                               // acc|id -> {total, got:{n:text}}
