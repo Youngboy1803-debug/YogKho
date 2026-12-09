@@ -117,7 +117,9 @@ async function load() {
 
 // "Tìm đồ max" messages from the game: "YOGMAX1|F|name|plus|price|seller|zone|x|y" or "YOGMAX1|D|zones|shops|n"
 function readMax(m) {
-  const first = m.message.split('\n')[0].split('|');
+  const line = m.message.split('\n').find(l => l.startsWith('YOGMAX1|'));
+  if (!line) return;
+  const first = line.split('|');
   if (first[0] !== 'YOGMAX1') return;
   if (first[1] === 'F' && first.length >= 9) {
     maxFound[m.id] = { t: m.time * 1000, name: first[2], plus: +first[3], price: +first[4], seller: first[5], zone: first[6], x: first[7], y: first[8] };
