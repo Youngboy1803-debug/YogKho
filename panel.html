@@ -40,6 +40,8 @@ main{padding:12px 16px 40px;max-width:900px;margin:0 auto}
 .log{font-size:13px;border-left:3px solid var(--line);padding:4px 10px;margin:6px 0;white-space:pre-wrap}
 .log b{color:var(--ink)}
 .log.hot{border-color:var(--warn)}
+.acc select{padding:4px 6px;font-size:13px;margin-top:4px}
+.grp{font-weight:700;color:var(--ink);margin-top:6px}
 </style>
 </head>
 <body>
@@ -62,20 +64,23 @@ main{padding:12px 16px 40px;max-width:900px;margin:0 auto}
   <h2>Tìm đứa bé</h2>
   <div class="card">
     <div class="row">
+      <span>Đặt vùng cho mọi acc đã chọn:</span>
       <select id="region"></select>
-      <button class="go" id="find">Tìm ngay (chia map)</button>
-      <button class="stop" id="stop">Dừng tất cả</button>
+      <button class="ghost" id="setAll">Đặt</button>
     </div>
     <div class="plan" id="plan"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="go" id="find">Tìm ngay</button>
+      <button class="stop" id="stop">Dừng tất cả</button>
+    </div>
   </div>
   <div class="card">
     <div class="row">
       <span>Tự tìm khi có thông báo:</span>
-      <select id="aregion"></select>
       <button class="go" id="autoOn">Bật cho acc đã chọn</button>
       <button class="ghost" id="autoOff">Tắt</button>
     </div>
-    <div class="plan">Mỗi acc nhận phần map của mình theo thứ tự đã chọn, chờ thông báo trong game rồi tự đi.</div>
+    <div class="plan">Mỗi acc chờ thông báo trong game rồi tự đi dò phần map của mình, theo vùng đã chọn ở ô của acc đó.</div>
   </div>
 
   <h2>Tin gần đây</h2>
@@ -106,11 +111,10 @@ let picked = store.get('yogbb.picked', []);      // keys, in the order picked
 let jobs = store.get('yogbb.jobs', {});          // key -> {r, from, to} given by "Tìm ngay"
 let logs = store.get('yogbb.logs', []);
 
-for (const sel of [$('region'), $('aregion')]) {
-  sel.innerHTML = REGIONS.map((r, i) => `<option value="${i}">${r[0]} (${r[1].length} map)</option>`).join('');
-}
-$('region').value = store.get('yogbb.region', 3);
-$('aregion').value = store.get('yogbb.aregion', 3);
+const regionOptions = sel => REGIONS.map((r, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${r[0]} (${r[1].length} map)</option>`).join('');
+let accRegion = store.get('yogbb.accRegion', {});   // key -> region index chosen for that acc
+$('region').innerHTML = regionOptions(store.get('yogbb.region', 3));
+const regionOf = k => accRegion[k] != null ? accRegion[k] : +$('region').value;
 $('topic').value = store.get('yogbb.topic', store.get('yogkho.topic', ''));
 
 const online = a => Date.now() - a.t < ONLINE_MS;
@@ -131,24 +135,37 @@ function render() {
       ? `<span class="pill">${REGIONS[a.region][0]} map ${a.idx + 1}/${a.end}</span>` : '';
     const auto = a.auto ? `<span class="pill">tự tìm ${REGIONS[a.aregion] ? REGIONS[a.aregion][0] : ''}${a.n > 1 ? ' ' + a.k + '/' + a.n : ''}</span>` : '';
     const ago = Math.round((Date.now() - a.t) / 60000);
-    return `<label class="card acc${found ? ' found' : ''}">
+    return `<div class="card acc${found ? ' found' : ''}">
       <input type="checkbox" data-k="${esc(k)}" ${picked.includes(k) ? 'checked' : ''} ${on ? '' : 'disabled'}>
       <div><span class="dot${found ? ' found' : on ? ' on' : ''}"></span><span class="nm">${esc(a.name)}</span>${part}${auto}
         <div class="st">${STATE[a.state] || '?'}${where ? ' · ' + where : ''}</div>
-        <div class="sub">${esc(a.status)} · ${on ? (ago < 1 ? 'vừa cập nhật' : ago + ' phút trước') : 'offline'}</div></div>
-    </label>`;
+        <div class="sub">${esc(a.status)} · ${on ? (ago < 1 ? 'vừa cập nhật' : ago + ' phút trước') : 'offline'}</div>
+        <select data-r="${esc(k)}">${regionOptions(regionOf(k))}</select></div>
+    </div>`;
   }).join('') : '<div class="empty">Chưa có acc nào. Trong game: Tìm Đứa Bé › Bảng điều khiển: Bật.</div>';
-  const sel = chosen(), r = +$('region').value, maps = REGIONS[r][1];
-  $('plan').textContent = sel.length
-    ? parts(maps.length, sel.length).map((p, i) => `${accs[sel[i]].name}: ${maps.slice(p[0], p[1]).join(', ')}`).join('\n')
-    : 'Chọn acc ở trên (bấm vào ô vuông) để chia map.';
-  $('plan').style.whiteSpace = 'pre-line';
+  const gs = groups();
+  $('plan').innerHTML = gs.length ? gs.map(([r, ks]) => {
+    const maps = REGIONS[r][1];
+    return `<div class="grp">${REGIONS[r][0]}: ${ks.length} acc</div>` + parts(maps.length, ks.length)
+      .map((p, i) => `${esc(accs[ks[i]].name)}: ${esc(maps.slice(p[0], p[1]).join(', '))}`).join('<br>');
+  }).join('') : 'Chọn acc ở trên (bấm vào ô vuông), chọn vùng cho từng acc.';
   $('log').innerHTML = logs.length ? logs.slice().reverse().map(l =>
     `<div class="log${l.hot ? ' hot' : ''}"><b>${esc(l.title)}</b> · ${new Date(l.t).toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'})}\n${esc(l.text)}</div>`).join('')
     : '<div class="empty">Chưa có tin.</div>';
 }
 
 function say(t) { $('msg').textContent = t; }
+
+// picked online accs, grouped by their region: [[region, [keys...]], ...]; same region = share its maps
+function groups() {
+  const m = new Map();
+  for (const k of chosen()) {
+    const r = regionOf(k);
+    if (!m.has(r)) m.set(r, []);
+    m.get(r).push(k);
+  }
+  return [...m.entries()].sort((a, b) => a[0] - b[0]);
+}
 
 async function send(target, cmd, ...args) {
   if (!topic) { say('Chưa kết nối.'); return false; }
@@ -199,23 +216,26 @@ function connect() {
 
 // "Tìm ngay": each picked online acc gets its own maps of the region
 async function findNow() {
-  const sel = chosen(), r = +$('region').value, maps = REGIONS[r][1];
-  if (!sel.length) { say('Chọn ít nhất 1 acc đang online.'); return; }
-  const ps = parts(maps.length, sel.length);
+  const gs = groups();
+  if (!gs.length) { say('Chọn ít nhất 1 acc đang online.'); return; }
   jobs = {};
-  for (let i = 0; i < sel.length; i++) {
-    jobs[sel[i]] = { r, from: ps[i][0], to: ps[i][1] };
-    await send(accs[sel[i]].name, 'FIND', r, ps[i][0], ps[i][1]);
+  for (const [r, ks] of gs) {
+    const ps = parts(REGIONS[r][1].length, ks.length);
+    for (let i = 0; i < ks.length; i++) {
+      jobs[ks[i]] = { r, from: ps[i][0], to: ps[i][1] };
+      await send(accs[ks[i]].name, 'FIND', r, ps[i][0], ps[i][1]);
+    }
   }
   store.set('yogbb.jobs', jobs);
-  say(`Đã giao ${REGIONS[r][0]} cho ${sel.length} acc.`);
+  say('Đã giao: ' + gs.map(([r, ks]) => `${REGIONS[r][0]} ${ks.length} acc`).join(', ') + '.');
 }
 
 async function autoSet(on) {
-  const sel = chosen(), r = +$('aregion').value;
-  if (!sel.length) { say('Chọn ít nhất 1 acc đang online.'); return; }
-  for (let i = 0; i < sel.length; i++) await send(accs[sel[i]].name, 'AUTO', on ? 1 : 0, r, i + 1, sel.length);
-  say(on ? `Đã bật tự tìm ${REGIONS[r][0]} cho ${sel.length} acc (mỗi acc một phần map).` : `Đã tắt tự tìm cho ${sel.length} acc.`);
+  const gs = groups();
+  if (!gs.length) { say('Chọn ít nhất 1 acc đang online.'); return; }
+  for (const [r, ks] of gs)
+    for (let i = 0; i < ks.length; i++) await send(accs[ks[i]].name, 'AUTO', on ? 1 : 0, r, i + 1, ks.length);
+  say((on ? 'Đã bật tự tìm: ' : 'Đã tắt tự tìm: ') + gs.map(([r, ks]) => `${REGIONS[r][0]} ${ks.length} acc`).join(', ') + '.');
 }
 
 // an acc that went offline mid-search: its maps not yet done go to an acc that has finished
@@ -244,8 +264,14 @@ $('autoOff').onclick = () => autoSet(false);
 $('ping').onclick = () => send('*', 'PING');
 $('all').onclick = () => { picked = Object.keys(accs).filter(k => online(accs[k])); store.set('yogbb.picked', picked); render(); };
 $('region').onchange = () => { store.set('yogbb.region', +$('region').value); render(); };
-$('aregion').onchange = () => store.set('yogbb.aregion', +$('aregion').value);
+$('setAll').onclick = () => { for (const k of chosen()) accRegion[k] = +$('region').value; store.set('yogbb.accRegion', accRegion); render(); };
 $('accs').addEventListener('change', e => {
+  if (e.target.dataset.r) {                       // the acc's own region
+    accRegion[e.target.dataset.r] = +e.target.value;
+    store.set('yogbb.accRegion', accRegion);
+    render();
+    return;
+  }
   const k = e.target.dataset.k;
   if (!k) return;
   picked = e.target.checked ? picked.filter(x => x !== k).concat(k) : picked.filter(x => x !== k);
