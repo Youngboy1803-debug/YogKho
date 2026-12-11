@@ -47,10 +47,9 @@ main{padding:12px 16px 40px;max-width:900px;margin:0 auto}
   <h1>YOG <span>Bảng điều khiển</span></h1>
   <div class="row">
     <input id="topic" placeholder="Kênh (giống Kênh ntfy trong game)" autocomplete="off">
-    <input id="pin" class="pin" placeholder="Mã PIN" inputmode="numeric" autocomplete="off">
     <button id="connect">Kết nối</button>
   </div>
-  <div class="msg" id="msg">Nhập kênh và Mã PIN (giống trong game) rồi bấm Kết nối.</div>
+  <div class="msg" id="msg">Nhập kênh (giống Kênh ntfy trong game) rồi bấm Kết nối.</div>
 </header>
 <main>
   <h2>Các acc</h2>
@@ -101,7 +100,7 @@ const ONLINE_MS = 5 * 60000;           // the game reports at least every 2 minu
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const key = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
 
-let topic = '', pin = '', es = null;
+let topic = '', es = null;
 let accs = store.get('yogbb.accs', {});          // key -> last status {name, state, region, idx, end, map, zone, status, auto, aregion, k, n, t}
 let picked = store.get('yogbb.picked', []);      // keys, in the order picked
 let jobs = store.get('yogbb.jobs', {});          // key -> {r, from, to} given by "Tìm ngay"
@@ -113,7 +112,6 @@ for (const sel of [$('region'), $('aregion')]) {
 $('region').value = store.get('yogbb.region', 3);
 $('aregion').value = store.get('yogbb.aregion', 3);
 $('topic').value = store.get('yogbb.topic', store.get('yogkho.topic', ''));
-$('pin').value = store.get('yogbb.pin', '');
 
 const online = a => Date.now() - a.t < ONLINE_MS;
 const chosen = () => picked.filter(k => accs[k] && online(accs[k]));
@@ -153,8 +151,8 @@ function render() {
 function say(t) { $('msg').textContent = t; }
 
 async function send(target, cmd, ...args) {
-  if (!topic || !pin) { say('Chưa kết nối.'); return false; }
-  const body = ['YOGCMD1', pin, target, cmd, ...args].join('|');
+  if (!topic) { say('Chưa kết nối.'); return false; }
+  const body = ['YOGCMD1', '', target, cmd, ...args].join('|');
   try {
     const r = await fetch('https://ntfy.sh/' + encodeURIComponent(topic + '-ctl'),
       { method: 'POST', body, headers: { 'Title': 'YOGCMD', 'Priority': 'min' } });
@@ -189,10 +187,8 @@ function onMessage(m) {
 
 function connect() {
   topic = $('topic').value.trim().replace(/-data$|-ctl$/, '');
-  pin = $('pin').value.replace(/\D/g, '');
   if (!topic) { say('Hãy nhập kênh.'); return; }
-  if (pin.length < 4) { say('Mã PIN cần ít nhất 4 số (giống trong game).'); return; }
-  store.set('yogbb.topic', topic); store.set('yogbb.pin', pin);
+  store.set('yogbb.topic', topic);
   if (es) es.close();
   const url = 'https://ntfy.sh/' + encodeURIComponent(topic) + ',' + encodeURIComponent(topic + '-data') + '/sse?since=10m';
   es = new EventSource(url);
@@ -258,7 +254,7 @@ $('accs').addEventListener('change', e => {
 });
 setInterval(() => { render(); rebalance(); }, 30000);
 render();
-if ($('topic').value && $('pin').value) connect();
+if ($('topic').value) connect();
 </script>
 </body>
 </html>
