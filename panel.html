@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YOG Bảng điều khiển</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#2a2622;--mute:#7a7268;--line:#e4ded4;--acc:#b07a1e;--acc2:#2e7d4f;--warn:#b3412e;--off:#b9b1a6}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1916;--card:#25221e;--ink:#eee8de;--mute:#a59c8f;--line:#3a352f;--acc:#e0a845;--acc2:#6fc18f;--warn:#e07a66;--off:#5d564d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2}
+h1{margin:0 0 10px;font-size:20px}
+h1 span{color:var(--acc)}
+h2{font-size:15px;margin:18px 0 8px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input{flex:1;min-width:120px}
+input.pin{flex:0 0 110px;min-width:0}
+button{background:var(--acc);color:#fff;border:0;cursor:pointer}
+button.go{background:var(--acc2)}
+button.stop{background:var(--warn)}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+main{padding:12px 16px 40px;max-width:900px;margin:0 auto}
+.msg{color:var(--mute);font-size:13px;margin-top:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.acc{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start}
+.acc input{flex:none;min-width:0;width:20px;height:20px;margin:2px 0 0;accent-color:var(--acc)}
+.nm{font-weight:700}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--off);margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--acc2)}
+.dot.found{background:var(--warn)}
+.sub{color:var(--mute);font-size:13px}
+.st{font-size:14px}
+.pill{font-size:12px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);margin-left:6px;color:var(--mute);white-space:nowrap}
+.found .nm{color:var(--warn)}
+.empty{color:var(--mute);text-align:center;padding:24px 0}
+.plan{font-size:13px;color:var(--mute);margin-top:6px}
+.log{font-size:13px;border-left:3px solid var(--line);padding:4px 10px;margin:6px 0;white-space:pre-wrap}
+.log b{color:var(--ink)}
+.log.hot{border-color:var(--warn)}
+</style>
+</head>
+<body>
+<header>
+  <h1>YOG <span>Bảng điều khiển</span></h1>
+  <div class="row">
+    <input id="topic" placeholder="Kênh (giống Kênh ntfy trong game)" autocomplete="off">
+    <input id="pin" class="pin" placeholder="Mã PIN" inputmode="numeric" autocomplete="off">
+    <button id="connect">Kết nối</button>
+  </div>
+  <div class="msg" id="msg">Nhập kênh và Mã PIN (giống trong game) rồi bấm Kết nối.</div>
+</header>
+<main>
+  <h2>Các acc</h2>
+  <div id="accs"><div class="empty">Chưa có acc nào. Trong game: Tìm Đứa Bé › Bảng điều khiển: Bật.</div></div>
+  <div class="row">
+    <button class="ghost" id="all">Chọn tất cả acc online</button>
+    <button class="ghost" id="ping">Làm mới trạng thái</button>
+  </div>
+
+  <h2>Tìm đứa bé</h2>
+  <div class="card">
+    <div class="row">
+      <select id="region"></select>
+      <button class="go" id="find">Tìm ngay (chia map)</button>
+      <button class="stop" id="stop">Dừng tất cả</button>
+    </div>
+    <div class="plan" id="plan"></div>
+  </div>
+  <div class="card">
+    <div class="row">
+      <span>Tự tìm khi có thông báo:</span>
+      <select id="aregion"></select>
+      <button class="go" id="autoOn">Bật cho acc đã chọn</button>
+      <button class="ghost" id="autoOff">Tắt</button>
+    </div>
+    <div class="plan">Mỗi acc nhận phần map của mình theo thứ tự đã chọn, chờ thông báo trong game rồi tự đi.</div>
+  </div>
+
+  <h2>Tin gần đây</h2>
+  <div id="log"><div class="empty">Chưa có tin.</div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+// same lists and order as the game (HsoBabyBot.MAPS)
+const REGIONS = [
+  ['LST', ['Bìa Rừng','Hang Lửa','Rừng Ảo Giác','Khe Vực','Cánh Đồng Sói','Thung Lũng Kỳ Bí','Hồ Ký Ức','Bãi Đất Trống','Bờ Biển','Vực Đá','Rặng Đá Ngầm','Nghĩa Địa Tàu Đắm','Đầm Lầy','Đền Cổ','Hang Dơi','Hang Sói Quỷ']],
+  ['TPKB 1', ['Rừng Chết','Suối Ma','Thung Lũng Đá','Boss Guardian']],
+  ['TPKB 2', ['Hầm Mộ Tầng 1','Hầm Mộ Tầng 2','Hầm Mộ Tầng 3','Hầm Mộ Quái Vật']],
+  ['TPKB 3', ['Khu phía Tây','Sa Mạc','Hố Tử Thần','Cửa Biển','Đồi Xác Chết','Vực Lún','Đèo Hoang Sơ','Đường Xuống Lòng Đất','Cây Cầu Ma Ám','Cổng Vào Hạ Giới','Cổng Địa Ngục','Địa Ngục Tầng 1','Đồi Cát','Rừng Cao Nguyên','Con Đường Hiểm Trở','Vách Đá Cheo Leo','Núi Cầu Vồng','Lối Lên Thượng Giới','Cổng Thiên Đàng']],
+  ['TPC', ['Rừng Medusa','Rừng Chuột','Thác Reo','Rừng Chimera','Vịnh Caribe','Rừng Quái Vật','Rừng Hoa Đỏ']]
+];
+const STATE = {0:'Đang chờ',1:'Đi tới đá dịch chuyển',2:'Chọn đá dịch chuyển',3:'Đang dịch chuyển',4:'Đang đi đường',5:'Đang dò',6:'Đang đổi khu',7:'Đang đổi khu',8:'ĐÃ THẤY ĐỨA BÉ',9:'Tới bảng khu'};
+const ONLINE_MS = 5 * 60000;           // the game reports at least every 2 minutes
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const key = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+
+let topic = '', pin = '', es = null;
+let accs = store.get('yogbb.accs', {});          // key -> last status {name, state, region, idx, end, map, zone, status, auto, aregion, k, n, t}
+let picked = store.get('yogbb.picked', []);      // keys, in the order picked
+let jobs = store.get('yogbb.jobs', {});          // key -> {r, from, to} given by "Tìm ngay"
+let logs = store.get('yogbb.logs', []);
+
+for (const sel of [$('region'), $('aregion')]) {
+  sel.innerHTML = REGIONS.map((r, i) => `<option value="${i}">${r[0]} (${r[1].length} map)</option>`).join('');
+}
+$('region').value = store.get('yogbb.region', 3);
+$('aregion').value = store.get('yogbb.aregion', 3);
+$('topic').value = store.get('yogbb.topic', store.get('yogkho.topic', ''));
+$('pin').value = store.get('yogbb.pin', '');
+
+const online = a => Date.now() - a.t < ONLINE_MS;
+const chosen = () => picked.filter(k => accs[k] && online(accs[k]));
+
+function parts(len, n) {                         // same split as the game: part k of n = [len*(k-1)/n, len*k/n)
+  const out = [];
+  for (let k = 1; k <= n; k++) out.push([Math.floor(len * (k - 1) / n), Math.floor(len * k / n)]);
+  return out;
+}
+
+function render() {
+  const keys = Object.keys(accs).sort((a, b) => (online(accs[b]) - online(accs[a])) || a.localeCompare(b));
+  $('accs').innerHTML = keys.length ? keys.map(k => {
+    const a = accs[k], on = online(a), found = a.state === 8;
+    const where = a.map ? `${esc(a.map)}${a.zone > 0 ? ' khu ' + a.zone : ''}` : '';
+    const part = a.state > 0 && a.region >= 0 && a.region < REGIONS.length
+      ? `<span class="pill">${REGIONS[a.region][0]} map ${a.idx + 1}/${a.end}</span>` : '';
+    const auto = a.auto ? `<span class="pill">tự tìm ${REGIONS[a.aregion] ? REGIONS[a.aregion][0] : ''}${a.n > 1 ? ' ' + a.k + '/' + a.n : ''}</span>` : '';
+    const ago = Math.round((Date.now() - a.t) / 60000);
+    return `<label class="card acc${found ? ' found' : ''}">
+      <input type="checkbox" data-k="${esc(k)}" ${picked.includes(k) ? 'checked' : ''} ${on ? '' : 'disabled'}>
+      <div><span class="dot${found ? ' found' : on ? ' on' : ''}"></span><span class="nm">${esc(a.name)}</span>${part}${auto}
+        <div class="st">${STATE[a.state] || '?'}${where ? ' · ' + where : ''}</div>
+        <div class="sub">${esc(a.status)} · ${on ? (ago < 1 ? 'vừa cập nhật' : ago + ' phút trước') : 'offline'}</div></div>
+    </label>`;
+  }).join('') : '<div class="empty">Chưa có acc nào. Trong game: Tìm Đứa Bé › Bảng điều khiển: Bật.</div>';
+  const sel = chosen(), r = +$('region').value, maps = REGIONS[r][1];
+  $('plan').textContent = sel.length
+    ? parts(maps.length, sel.length).map((p, i) => `${accs[sel[i]].name}: ${maps.slice(p[0], p[1]).join(', ')}`).join('\n')
+    : 'Chọn acc ở trên (bấm vào ô vuông) để chia map.';
+  $('plan').style.whiteSpace = 'pre-line';
+  $('log').innerHTML = logs.length ? logs.slice().reverse().map(l =>
+    `<div class="log${l.hot ? ' hot' : ''}"><b>${esc(l.title)}</b> · ${new Date(l.t).toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'})}\n${esc(l.text)}</div>`).join('')
+    : '<div class="empty">Chưa có tin.</div>';
+}
+
+function say(t) { $('msg').textContent = t; }
+
+async function send(target, cmd, ...args) {
+  if (!topic || !pin) { say('Chưa kết nối.'); return false; }
+  const body = ['YOGCMD1', pin, target, cmd, ...args].join('|');
+  try {
+    const r = await fetch('https://ntfy.sh/' + encodeURIComponent(topic + '-ctl'),
+      { method: 'POST', body, headers: { 'Title': 'YOGCMD', 'Priority': 'min' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return true;
+  } catch (e) { say('Gửi lệnh lỗi: ' + e.message); return false; }
+}
+
+function onMessage(m) {
+  if (!m || !m.message) return;
+  const line = m.message.split('\n').find(l => l.startsWith('YOGBB1|'));
+  if (line) {
+    const f = line.split('|');
+    if (f.length < 13) return;
+    const k = key(f[1]);
+    const a = { name: f[1], state: +f[2], region: +f[3], idx: +f[4], end: +f[5], map: f[6], zone: +f[7], status: f[8],
+      auto: f[9] === '1', aregion: +f[10], k: +f[11], n: +f[12], t: m.time * 1000 };
+    if (!accs[k] || accs[k].t <= a.t) accs[k] = a;
+    store.set('yogbb.accs', accs);
+    render();
+    return;
+  }
+  if (m.topic === topic && m.title !== 'YOGMAX' && m.title !== 'YOGKHO') {   // readable alerts: baby, diaries
+    if (logs.some(l => l.id === m.id)) return;
+    const hot = /thấy|THẤY|nhận/.test((m.title || '') + m.message);
+    logs.push({ id: m.id, t: m.time * 1000, title: m.title || 'Tin', text: m.message, hot });
+    logs = logs.slice(-30);
+    store.set('yogbb.logs', logs);
+    render();
+  }
+}
+
+function connect() {
+  topic = $('topic').value.trim().replace(/-data$|-ctl$/, '');
+  pin = $('pin').value.replace(/\D/g, '');
+  if (!topic) { say('Hãy nhập kênh.'); return; }
+  if (pin.length < 4) { say('Mã PIN cần ít nhất 4 số (giống trong game).'); return; }
+  store.set('yogbb.topic', topic); store.set('yogbb.pin', pin);
+  if (es) es.close();
+  const url = 'https://ntfy.sh/' + encodeURIComponent(topic) + ',' + encodeURIComponent(topic + '-data') + '/sse?since=10m';
+  es = new EventSource(url);
+  es.onopen = () => { say('Đã kết nối kênh ' + topic + '.'); send('*', 'PING'); };
+  es.onerror = () => say('Mất kết nối, đang thử lại…');
+  es.onmessage = e => { try { onMessage(JSON.parse(e.data)); } catch (x) {} };
+}
+
+// "Tìm ngay": each picked online acc gets its own maps of the region
+async function findNow() {
+  const sel = chosen(), r = +$('region').value, maps = REGIONS[r][1];
+  if (!sel.length) { say('Chọn ít nhất 1 acc đang online.'); return; }
+  const ps = parts(maps.length, sel.length);
+  jobs = {};
+  for (let i = 0; i < sel.length; i++) {
+    jobs[sel[i]] = { r, from: ps[i][0], to: ps[i][1] };
+    await send(accs[sel[i]].name, 'FIND', r, ps[i][0], ps[i][1]);
+  }
+  store.set('yogbb.jobs', jobs);
+  say(`Đã giao ${REGIONS[r][0]} cho ${sel.length} acc.`);
+}
+
+async function autoSet(on) {
+  const sel = chosen(), r = +$('aregion').value;
+  if (!sel.length) { say('Chọn ít nhất 1 acc đang online.'); return; }
+  for (let i = 0; i < sel.length; i++) await send(accs[sel[i]].name, 'AUTO', on ? 1 : 0, r, i + 1, sel.length);
+  say(on ? `Đã bật tự tìm ${REGIONS[r][0]} cho ${sel.length} acc (mỗi acc một phần map).` : `Đã tắt tự tìm cho ${sel.length} acc.`);
+}
+
+// an acc that went offline mid-search: its maps not yet done go to an acc that has finished
+async function rebalance() {
+  for (const [k, job] of Object.entries(jobs)) {
+    const a = accs[k];
+    if (!a || online(a) || a.region !== job.r) continue;
+    const left = [Math.max(a.idx, job.from), job.to];
+    if (left[0] >= left[1]) { delete jobs[k]; continue; }
+    const free = Object.keys(jobs).find(o => o !== k && accs[o] && online(accs[o]) && accs[o].state === 0);
+    if (!free) continue;
+    if (await send(accs[free].name, 'ADD', job.r, left[0], left[1])) {
+      jobs[free] = { r: job.r, from: left[0], to: left[1] };
+      delete jobs[k];
+      logs.push({ id: 'rb' + Date.now(), t: Date.now(), title: 'Chia lại', text: `${a.name} offline: ${accs[free].name} dò tiếp map ${left[0] + 1}-${left[1]}`, hot: false });
+      store.set('yogbb.jobs', jobs); store.set('yogbb.logs', logs); render();
+    }
+  }
+}
+
+$('connect').onclick = connect;
+$('find').onclick = findNow;
+$('stop').onclick = async () => { if (await send('*', 'STOP')) { jobs = {}; store.set('yogbb.jobs', jobs); say('Đã gửi lệnh dừng cho tất cả.'); } };
+$('autoOn').onclick = () => autoSet(true);
+$('autoOff').onclick = () => autoSet(false);
+$('ping').onclick = () => send('*', 'PING');
+$('all').onclick = () => { picked = Object.keys(accs).filter(k => online(accs[k])); store.set('yogbb.picked', picked); render(); };
+$('region').onchange = () => { store.set('yogbb.region', +$('region').value); render(); };
+$('aregion').onchange = () => store.set('yogbb.aregion', +$('aregion').value);
+$('accs').addEventListener('change', e => {
+  const k = e.target.dataset.k;
+  if (!k) return;
+  picked = e.target.checked ? picked.filter(x => x !== k).concat(k) : picked.filter(x => x !== k);
+  store.set('yogbb.picked', picked);
+  render();
+});
+setInterval(() => { render(); rebalance(); }, 30000);
+render();
+if ($('topic').value && $('pin').value) connect();
+</script>
+</body>
+</html>
